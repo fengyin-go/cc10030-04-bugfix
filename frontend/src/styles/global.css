@@ -31,6 +31,15 @@ body { margin: 0; background: #f6f8fb; color: #1f2937; }
 .btn.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
 .btn.ghost { background: transparent; }
 .link { border: none; background: none; color: var(--brand); cursor: pointer; padding: 0; }
+.link:disabled { color: #94a3b8; cursor: not-allowed; }
+.badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; white-space: nowrap; }
+.badge-ready { background: #dcfce7; color: #15803d; }
+.badge-done { background: #e0e7ff; color: #3730a3; }
+.badge-blocked { background: #fef3c7; color: #b45309; }
+.voucher-list { display: flex; flex-direction: column; gap: 4px; min-width: 240px; }
+.voucher-item { display: flex; gap: 8px; align-items: center; margin: 0; font-size: 12px; }
+.voucher-no { font-family: monospace; color: var(--brand); }
+.empty-hint { color: var(--muted); font-size: 12px; }
 .page-foot { display: flex; justify-content: space-between; margin-top: 8px; font-size: 12px; color: var(--muted); }
 .error-text { color: #b42318; }
 .modal-backdrop { position: fixed; inset: 0; background: rgb(15 23 42 / 35%); display: grid; place-items: center; padding: 20px; z-index: 20; }

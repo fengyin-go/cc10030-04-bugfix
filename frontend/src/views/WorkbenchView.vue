@@ -47,7 +47,29 @@
       </thead>
       <tbody>
         <tr v-for="row in rows" :key="String(row.id)" :data-testid="`row-${row.id}`" :data-status="String(row.status)">
-          <td v-for="column in meta.fields" :key="column">{{ row[column] ?? '—' }}</td>
+          <td v-for="column in meta.fields" :key="column">
+            <template v-if="column === '卸货资格'">
+              <span class="badge" :class="eligibilityClass(row)">{{ row[column] ?? '—' }}</span>
+            </template>
+            <template v-else-if="column === '可卸货清单'">
+              <div v-if="voucherList(row).length" class="voucher-list" data-testid="voucher-list">
+                <p v-for="voucher in voucherList(row)" :key="String(voucher.凭据编号)" class="voucher-item">
+                  <span class="voucher-no">{{ voucher.凭据编号 }}</span>
+                  <span>货票{{ voucher.货票编号 }} · {{ voucher.货物品名 }} · {{ voucher.件数 }}件</span>
+                  <span class="badge" :class="voucher.卸货状态 === '已卸货' ? 'badge-done' : 'badge-ready'">
+                    {{ voucher.卸货状态 }}
+                  </span>
+                </p>
+              </div>
+              <span v-else class="empty-hint" data-testid="voucher-empty">
+                暂无可卸货清单，须等整船装载完成并签发舱单
+              </span>
+            </template>
+            <template v-else-if="column === '凭据/暂缺原因'">
+              <span :title="String(row['卸货凭据'] ?? '')">{{ row['卸货凭据'] ?? '—' }}</span>
+            </template>
+            <template v-else>{{ formatCell(row[column]) }}</template>
+          </td>
           <td>{{ row.status }}</td>
           <td class="row-actions">
             <button
@@ -56,6 +78,8 @@
               class="link"
               type="button"
               :data-testid="`action-${row.id}-${action}`"
+              :disabled="isActionBlocked(action, row)"
+              :title="actionBlockReason(action, row)"
               @click="runAction(action, row)"
             >
               {{ action }}
@@ -185,6 +209,41 @@ async function reload() {
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '业务列表读取失败'
   }
+}
+
+type Voucher = Record<string, string | number>
+
+function formatCell(value: string | number | boolean | undefined): string {
+  if (value === undefined || value === null || value === '') return '—'
+  if (Array.isArray(value)) return value.length ? JSON.stringify(value) : '—'
+  return String(value)
+}
+
+function voucherList(row: EntryRow): Voucher[] {
+  const value = row['可卸货清单']
+  return Array.isArray(value) ? (value as Voucher[]) : []
+}
+
+function eligibilityClass(row: EntryRow): string {
+  const value = String(row['卸货资格'] ?? '')
+  if (value === '可受理') return 'badge-ready'
+  if (value === '已完成卸货') return 'badge-done'
+  return 'badge-blocked'
+}
+
+function isActionBlocked(action: string, row: EntryRow): boolean {
+  // 已卸货货票的确认卸货保留可点击（幂等提示），仅拦截暂无资格的申请
+  if (action === '确认卸货') {
+    return String(row['卸货资格'] ?? '') === '暂不可受理'
+  }
+  return false
+}
+
+function actionBlockReason(action: string, row: EntryRow): string {
+  if (action === '确认卸货' && isActionBlocked(action, row)) {
+    return String(row['卸货凭据'] ?? '暂无确认装载凭据，不能办理卸货')
+  }
+  return ''
 }
 
 onMounted(reload)

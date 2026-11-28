@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -19,6 +20,16 @@ def require_service(module: str):
     if service is None:
         raise HTTPException(status_code=404, detail=f"未知业务模块：{module}")
     return service
+
+
+def _csv_cell(value: Any) -> Any:
+    """列表/字典等结构化字段（如可卸货清单）序列化成单行 JSON 再导出。"""
+    if isinstance(value, (list, dict)):
+        value = json.dumps(value, ensure_ascii=False)
+    text = str(value or "")
+    if text.startswith(("=", "+", "-", "@")):
+        return "'" + text
+    return value
 
 
 @router.get("/{module}", response_model=PageResult[dict])
@@ -64,8 +75,7 @@ def export_entries(
         values = [item.get("id"), *(item.get(field, "") for field in service.LIST_FIELDS),
                   item.get("status", "")]
         writer.writerow([
-            "'" + str(value) if str(value or "").startswith(("=", "+", "-", "@")) else value
-            for value in values
+            _csv_cell(value) for value in values
         ])
     return StreamingResponse(
         iter([output.getvalue()]), media_type="text/csv; charset=utf-8",

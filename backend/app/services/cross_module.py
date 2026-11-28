@@ -220,6 +220,77 @@ def all_cargo_loaded_for_voyage(voyage_id: str | int) -> tuple[bool, list[dict[s
     return True, loaded_cargo
 
 
+# 已取得装船确认的货票状态；已卸货货票在其装船航次上仍视为已装载货票。
+LOADED_CARGO_STATUSES = ("已装载", "已卸货")
+# 尚未完成装船确认的货票状态。
+PENDING_CARGO_STATUSES = ("草稿", "待装载")
+
+
+def voyage_cargo_loading(voyage_id: str | int) -> tuple[bool, list[dict[str, Any]], list[dict[str, Any]]]:
+    """汇总航次上的货票装载情况。
+
+    返回 (是否全部已装载, 航次全部货票, 待装载货票)。只要还有货票处于
+    草稿/待装载，整船就不具备签发舱单的条件。
+    """
+    cargo_rows = [
+        row for row in store.rows("cargo")
+        if str(row.get("装载航次", "")) == str(voyage_id)
+    ]
+    pending = [row for row in cargo_rows if row.get("status") in PENDING_CARGO_STATUSES]
+    all_loaded = bool(cargo_rows) and not pending
+    return all_loaded, cargo_rows, pending
+
+
+def find_discharge_voucher(cargo_row: dict[str, Any]) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """按货票查找已签发舱单可卸货清单中的本次凭据。
+
+    返回 (舱单行, 凭据条目)；舱单未签发或货票不在可卸货清单中时返回 (None, None)。
+    """
+    voyage_id = str(cargo_row.get("装载航次", ""))
+    cargo_id = int(cargo_row.get("id", 0))
+    for manifest_row in store.rows("manifest"):
+        if str(manifest_row.get("航次编号", "")) != voyage_id:
+            continue
+        if manifest_row.get("status") != "已签发":
+            continue
+        for item in manifest_row.get("可卸货清单", []) or []:
+            if int(item.get("货票编号", -1)) == cargo_id:
+                return manifest_row, item
+    return None, None
+
+
+def cargo_discharge_eligibility(cargo_row: dict[str, Any]) -> tuple[bool, str, dict[str, Any] | None]:
+    """核对货票是否具备卸货资格。
+
+    规则：
+    1. 未确认装载（草稿/待装载）的货票没有装船凭据，不能取得卸货凭据；
+    2. 已装载货票还须落在某张已签发舱单的可卸货清单上，否则须等整船完成；
+    3. 已卸货货票直接走幂等提示，不重复扣减。
+    返回 (是否可受理, 原因说明, 凭据条目)。
+    """
+    status = cargo_row.get("status", "")
+    cargo_id = cargo_row.get("id", "")
+    if status == "已卸货":
+        _manifest, item = find_discharge_voucher(cargo_row)
+        voucher = item.get("凭据编号", "") if item else ""
+        return False, f"货票 {cargo_id} 已凭 {voucher or '原凭据'} 完成卸货，无需重复受理", item
+
+    if status in PENDING_CARGO_STATUSES:
+        return False, (
+            f"货票 {cargo_id} 暂无确认装载凭据（当前状态：{status}），"
+            "未确认装载的货票不能办理卸货"
+        ), None
+
+    manifest_row, item = find_discharge_voucher(cargo_row)
+    if item is None:
+        voyage_id = cargo_row.get("装载航次", "")
+        return False, (
+            f"货票 {cargo_id} 暂无确认装载凭据：航次 {voyage_id} 舱单尚未签发可卸货清单，"
+            "须等整船装载完成并签发舱单后才可受理卸货"
+        ), None
+    return True, "", item
+
+
 def charter_active_for_vessel(vessel_name: str) -> tuple[bool, str]:
     """租船合约已签认且未终止才能创建新航次。"""
     for charter_row in store.rows("charter"):
